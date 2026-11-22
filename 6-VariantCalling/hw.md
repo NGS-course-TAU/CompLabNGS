@@ -4,6 +4,8 @@ In this exercise we will detect variants between the wine yeast *RM11* and the r
 
 **Important:** the Moodle quiz for this exercise is graded automatically. To get the expected answers, use the input files, software versions and parameters given below. Do **not** use your own `BAM` file from the previous HW assignment, and keep all parameters that are not mentioned at their default values.
 
+**Note: Some questions have more than one correct answer. These questions say "Select all correct answers". For them, select every answer you think is correct. For all other questions, select the one best answer.**
+
 ### Download relevant tools
 
 You can download all needed software for today's exercise using conda. `Manta` runs on Python 2, so it needs its own environment.
