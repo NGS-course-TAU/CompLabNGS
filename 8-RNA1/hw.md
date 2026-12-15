@@ -56,7 +56,7 @@ Finally, we’ll run `Qualimap` for a more systematic QA of the mapping. Use the
 
 You’ll find the report under a new directory called `<input bam>_rnaseq_qc`. Open the file `qualimapReport.html` with a web browser.
 
-Make sure you understand the meaning of the different statistics. Use [this document](http://qualimap.conesalab.org/#id7) for details.
+Make sure you understand the meaning of the different statistics. Use [the Qualimap manual](http://qualimap.conesalab.org/#id7) for details.
 
 #### Q4: Based on the *Strand specificity estimation* result, is this a strand-specific RNA-seq library? If yes, is it in forward or reverse orientation?
 
