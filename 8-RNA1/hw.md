@@ -1,65 +1,150 @@
 # Lesson 8 exercise
 
-In this exercise you will perform the first part of a differential gene expression analysis. We want to compare expression profiles between the *S288C* and *RM-11* yeast strains under optimal growth conditions.
+In this exercise, you will perform the first part of a differential gene expression analysis. We want to compare expression profiles between the *S288C* and *RM11* yeast strains under optimal growth conditions.
 
-We’ll start from RNA-seq reads, process them, then map the reads to a reference genome and QA the results. We’ll get to the read counting and determination of differentially expressed genes steps in the next lesson.
+We will start with RNA-seq reads, assess and filter their quality, map them to a reference genome, and evaluate the mapping results. Read counting and identification of differentially expressed genes will be covered in the next lesson.
 
-The data contains experimental replicates, each with ~30M reads. However, due to the long run times of some of the steps, you’ll only work with a subsample from a single experiment. The full data will be prepared for your use in the next lesson.
+The dataset contains six RNA-seq experiments (three replicates per strain), each with approximately 30 million reads. Because some steps take considerable time, you will work with a subsample from a single experiment. The full dataset will be prepared for the next lesson.
 
-The `S288C_RNA-seq_rep1_subsample.fq.gz` is a small subsample from one of six RNA-seq experiments (three replicates per strain). Note that single-end (SE) sequencing was used.
+The file `S288C_RNA-seq_rep1_subsample.fq.gz` contains a subsample from one S288C experiment. Single-end (SE) sequencing was used, with reads originally 50 bp long.
 
-Start by running `FastQC` on the file to get a general idea of the data quality (go back to lesson 3 if you don’t remember how).
+**Important:** The Moodle quiz is graded automatically. Use the provided input files and the parameters specified below, and leave all other program parameters at their default values. Answer the questions on Moodle using the results of your own analysis.
 
-Use `Trimmomatic` to filter low-quality reads. Remember that we have 50bp SE reads and configure `Trimmomatic` accordingly. 
+## Download relevant tools
 
-Rerun `FastQC` to make sure filtration went fine. 
+You can install the software needed for this exercise using Conda.
 
-#### Q1: What percentage of the data was filtered?
+| Program | Purpose |
+|---|---|
+| `FastQC` | Assess RNA-seq read quality |
+| `Trimmomatic` | Trim and filter reads |
+| `STAR` | Map RNA-seq reads to the reference genome |
+| `SAMtools` | Index BAM files |
+| `IGV` | Visualize mapped reads and splice junctions |
+| `Qualimap` | Assess RNA-seq mapping quality |
 
-Next, we’ll map the filtered RNA-seq reads to the reference genome using `STAR`. 
+You have already installed `IGV` in lesson 5, so you do not need to install it again. You have also used `FastQC` and `Trimmomatic` in Lesson 3, and `SAMtools` in Lessons 5 and 6. You can reuse these programs in their existing Conda environments, switching environments as needed, or create a dedicated environment for this lesson. The latter is more convenient but uses additional disk space.
 
-First, we need to create an index. 
+To create a new environment containing the five command-line programs:
 
-Create a directory called *S288C_reference_sequence_R64-2-1_20150113.STAR*, then run `STAR` to create the indexed genome in this directory.
-
-The reference genome (`fasta`) and annotation (`gtf`) are available in the `data` dir. You’ll need to include the option `--genomeSAindexNbases 10` to avoid warning/error messages.
-
-Before we perform the actual mapping, we need to determine the maximal intron size we want to use. While most yeast genes don’t have introns, some do, as can be seen in the `gff` file. We can use the **intron** features in the annotation file along with some Linux tricks to determine the largest intron size. Just run:
 ```bash
-awk '$3 == "intron" {print $5 - $4}' S288C_reference_annotation_proc.gff | sort -nr | less
+conda create -n lesson8 -c conda-forge -c bioconda fastqc=0.12.1 trimmomatic=0.39 star=2.7.11b samtools=1.21 qualimap=2.3
+conda activate lesson8
 ```
 
-#### Q2: What is the maximal intron length in the yeast genome?
+## Read quality filtering
 
-Run `STAR` again, this time to map the clean reads to the reference genome. Use the `--alignIntronMax <X>` option, with <X>  being the largest intron size + 20%. 
+Start by running `FastQC` on `S288C_RNA-seq_rep1_subsample.fq.gz` to assess the quality of the raw reads (refer to Lesson 3 if needed).
 
-Also use `--outSAMtype BAM SortedByCoordinate`, to tell `STAR` to produce a sorted `BAM` output. The run should take a few minutes, so use `&` to send your command to background.
+Use `Trimmomatic` in **single-end (SE) mode** to filter low-quality reads. To obtain comparable results, use the following trimming steps **in this order**:
 
-While you’re waiting for the run to complete, open an `IGV` session and load the reference genome and annotation.
+```text
+LEADING:3
+TRAILING:3
+SLIDINGWINDOW:4:15
+MINLEN:30
+```
 
-When `STAR` is finished, you should see the output file `Aligned.sortedByCoord.out.bam`
+- `LEADING:3`: Remove bases from the beginning of a read while their Phred quality scores are below 3.
+- `TRAILING:3`: Remove bases from the end of a read while their Phred quality scores are below 3.
+- `SLIDINGWINDOW:4:15`: Scan with a four-base sliding window; trim when the average Phred quality score in the window falls below 15.
+- `MINLEN:30`: Discard reads shorter than 30 bp after trimming.
 
-Index the `BAM` file.
+Rerun `FastQC` on the filtered reads to check the results.
 
-Load the `BAM` file to `IGV` and take some time for exploration. Particularly, pay attention to factors like the depth distribution and uniformity between genes and intergenic regions.
+**Q1: What percentage of reads were discarded during quality filtering (using the parameters `LEADING:3 TRAILING:3 SLIDINGWINDOW:4:15 MINLEN:30`)?**
+
+## Read mapping with STAR
+
+Next, map the filtered RNA-seq reads to the S288C reference genome using `STAR`.
+
+### Build the STAR genome index
+
+The reference genome (`S288C_reference_sequence_R64-2-1_20150113.fasta`) and annotation (`S288C_reference_annotation_proc.gtf`) are available in the `data` directory.
+
+Create a directory called `S288C_reference_sequence_R64-2-1_20150113.STAR` and use `STAR` to generate the genome index in this directory. 
+Look at the lesson slides and the [STAR manual](https://github.com/alexdobin/STAR/blob/master/doc/STARmanual.pdf) to build the command. It needs:
+* the run mode for building an index (`--runMode`)
+* the index directory (`--genomeDir`)
+* the reference genome (`S288C_reference_sequence_R64-2-1_20150113.fasta`)
+* the annotation in `GTF` format (`S288C_reference_annotation_proc.gtf`)
+
+<b>Include these options:</b>
+
+- `--sjdbGTFfile` to supply the GTF annotation and incorporate known splice junctions.
+- `--genomeSAindexNbases 10` to accommodate the relatively small yeast genome.
+- `--sjdbOverhang 49` because the original reads are 50 bp long (read length minus one). The trimmed reads may be shorter. Look at the manual for explanation.
+
+**Q2: Which command correctly creates a STAR genome index using a reference FASTA file and a GTF annotation? Select the correct answer on Moodle.**
+
+### Determine the maximum intron length
+
+Before mapping, determine the maximum intron length. Most yeast genes do not contain introns, but some do. The annotation file `S288C_reference_annotation_proc.gff` contains `intron` features. Extract their lengths and sort them from largest to smallest using:
+
+```bash
+awk '$3 == "intron" {print $5 - $4 + 1}' S288C_reference_annotation_proc.gff | sort -nr | less
+```
+
+<b>Note:</b> GFF coordinates are 1-based and inclusive, so intron length is `end - start + 1`. Press `q` to exit `less`.
+
+**Q3: What is the length of the longest annotated intron in the yeast genome? Report the top value printed by this command.**
+
+### Map the reads
+
+Run `STAR` again, this time to map the filtered reads using the index you created. Set `--alignIntronMax` to the maximum intron length from Q3 plus 20%, rounded up to the next whole number.
+
+Also use `--outSAMtype BAM SortedByCoordinate`, to tell `STAR` to produce a sorted `BAM` output, and `--readFilesCommand zcat`, since the reads are gzipped:
+```bash
+STAR --genomeDir S288C_reference_sequence_R64-2-1_20150113.STAR --readFilesIn S288C_RNA-seq_rep1_subsample.clean.fq.gz --readFilesCommand zcat --alignIntronMax <X> --outSAMtype BAM SortedByCoordinate &
+```
+
+The run should take a few minutes, so we use `&` to send the command to the background.
+
+While STAR runs, open `IGV` and load the reference genome and annotation.
+
+When `STAR` is finished, you should see the output file `Aligned.sortedByCoord.out.bam` (unless you specified a different output prefix), and a summary of the run in `Log.final.out`.
+  
+Index the BAM file using `SAMtools`.
+
+## Inspection of the mapping results
+
+Load the BAM file into `IGV` and take some time to explore the read alignments. Pay particular attention to differences in read coverage between genes and intergenic regions, as well as variations in coverage along individual genes.
 
 Here are four examples of yeast genes containing introns:
-```bash
-YDL083c    YEL003W    YKL180W    YNL162W
+
+```text
+YDL083C  YEL003W  YKL180W  YNL162W
 ```
 
-You can simply paste a gene name into the search box in `IGV` and hit Enter to zoom to a specific gene.
+You can enter a gene name in the IGV search box and press Enter to navigate to that gene. Examine coverage within introns and look for split reads spanning exon-exon junctions.
 
-#### Q3: Are there reads mapped to the intronic regions? Were the splice junctions detected correctly? Write two example locations
+**Q4: Are there reads mapped to the intronic regions? Were the splice junctions detected correctly in these four genes? Select the best answer on Moodle.**
 
-Finally, we’ll run `Qualimap` for a more systematic QA of the mapping. Use the sorted `BAM` file as input. Since `Qualimap` can only take `gtf` (and not `gff`) files as genome annotations, you should use the file `S288C_reference_annotation_proc.gtf`.
+## Quality assessment with Qualimap
 
-You’ll find the report under a new directory called `<input bam>_rnaseq_qc`. Open the file `qualimapReport.html` with a web browser.
+Finally, we’ll run `Qualimap` for a more systematic QA of the mapping.
+
+Check the available options with:
+
+```bash
+qualimap rnaseq -h
+```
+
+Use the sorted `BAM` file as input. Since `Qualimap` can only take `gtf` (and not `gff`) files as genome annotations, you should use the file `S288C_reference_annotation_proc.gtf`:
+```bash
+qualimap rnaseq -bam Aligned.sortedByCoord.out.bam -gtf S288C_reference_annotation_proc.gtf
+```
+If `Qualimap` runs out of memory, add `--java-mem-size=4G`.
+
+You’ll find the report under a new directory called `Aligned.sortedByCoord.out_rnaseq_qc`. Open the file `qualimapReport.html` with a web browser.
 
 Make sure you understand the meaning of the different statistics. Use [the Qualimap manual](http://qualimap.conesalab.org/#id7) for details.
 
-#### Q4: Based on the *Strand specificity estimation* result, is this a strand-specific RNA-seq library? If yes, is it in forward or reverse orientation?
 
-Rerun `Qualimap` using the `-p` option with a value matching the library prep protocol. You can run `qualimap rnaseq -h` to find the possible values for the `-p` option.
+**Q5: Based on the *Strand specificity estimation* result, is this a strand-specific RNA-seq library? If yes, is it forward- or reverse-stranded? Select the correct answer on Moodle.**
 
-#### Q5: What is the percentage of reads mapped to the genome? What is the percentage of reads mapped to the genes?
+Rerun `Qualimap` using `-p` with the library protocol indicated by your answer to Q5. Save this second report in a separate output directory to avoid overwriting the first report.
+
+**Q6a: What percentage of the clean reads (the reads supplied to STAR) mapped to the genome? In STAR's `Log.final.out`, add *Uniquely mapped reads %* and *% of reads mapped to multiple loci*.**
+
+**Q6b: In the Qualimap report from the run with `-p`, what percentage is reported as *exonic* under *Reads genomic origin*? This percentage is calculated among reads considered in that Qualimap classification; it is not the percentage of all reads supplied to STAR.**
